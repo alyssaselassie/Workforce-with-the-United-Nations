@@ -1,5 +1,5 @@
 // Home page deployment globe: each scenario is an exercise set in the context of a UN
-// field mission. Choose one and the aircraft flies there on a great-circle route.
+// field mission. Choose one and its route is drawn there as a great-circle arc.
 (async function () {
   'use strict';
   const { esc } = App;
@@ -9,14 +9,13 @@
   const card = document.getElementById('agent-card');
   if (!el) return;
   const ATLAS = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/';
-  const LAND = ['#f4f1ea', '#efebe2', '#f7f5ef', '#ebe7dd'];
   const HQ = { id: 'hq', name: 'UN Headquarters, New York', lng: -73.97, lat: 40.75 };
   const START = [-2, 15];
   const W = 800;
   const H = 520;
   const RADIUS = 236;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const PLANE = 'M0-18c1.6 0 2.6 2.2 2.6 5.2v5.4l13.4 7.4v3.4L2.6 0v8.6l4.8 3.6v2.6L0 13.2l-7.4 1.6v-2.6l4.8-3.6V0l-13.4 3.4V0l13.4-7.4v-5.4C-2.6-15.8-1.6-18 0-18z';
+  const LABEL_FONT = '600 11.5px "Source Sans 3", system-ui, sans-serif';
 
   let S;
   let M;
@@ -43,20 +42,28 @@
     `<option value="${d.id}">${esc(d.scenario.title)} (${esc(d.mission.acronym)})</option>`).join('')}`;
 
   // ---------- globe ----------
-  let countries = null;
+  // One land shape, plus coastlines and borders as separate hairlines (coasts a little stronger).
+  let land = null;
+  let coast = null;
+  let borders = null;
   try {
     if (!window.d3 || !window.topojson) throw new Error('no globe library');
     const atlas = await d3.json(`${ATLAS}countries-110m.json`);
-    countries = topojson.feature(atlas, atlas.objects.countries).features;
+    const shapes = atlas.objects.countries;
+    land = topojson.merge(atlas, shapes.geometries);
+    coast = topojson.mesh(atlas, shapes, (x, y) => x === y);
+    borders = topojson.mesh(atlas, shapes, (x, y) => x !== y);
   } catch (err) {
     el.insertAdjacentHTML('afterbegin', `<div class="globe-message"><div><i class="bi bi-wifi-off fs-2" aria-hidden="true"></i>
       <p class="mb-0 mt-2">The globe could not load (are you offline?). Choose an exercise from the list.</p></div></div>`);
   }
 
-  const projection = countries ? d3.geoOrthographic().translate([W / 2, H / 2]).scale(RADIUS).clipAngle(90).precision(0.6) : null;
-  const path = countries ? d3.geoPath(projection) : null;
-  const hash = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const projection = land ? d3.geoOrthographic().translate([W / 2, H / 2]).scale(RADIUS).clipAngle(90).precision(0.6) : null;
+  const path = land ? d3.geoPath(projection) : null;
+  const grid = land ? d3.geoGraticule10() : null;
   let svg = null;
+  // Pins and labels keep a readable size when the globe is shown smaller (tablets and phones).
+  let ui = 1;
 
   function center() {
     const [lambda, phi] = projection.rotate();
@@ -70,41 +77,100 @@
     el.insertAdjacentHTML('afterbegin', `
       <svg class="globe-svg deploy-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Globe of exercise locations. Drag to turn it.">
         <defs>
-          <radialGradient id="d-ocean" cx="38%" cy="32%" r="78%"><stop offset="0%" stop-color="#dfe7f0"/><stop offset="60%" stop-color="#b7c7da"/><stop offset="100%" stop-color="#8399b5"/></radialGradient>
-          <radialGradient id="d-glow" r="50%"><stop offset="88%" stop-color="#c9d6ea" stop-opacity=".22"/><stop offset="100%" stop-color="#c9d6ea" stop-opacity="0"/></radialGradient>
-          <radialGradient id="d-shade" cx="30%" cy="25%" r="85%"><stop offset="0%" stop-color="#fff" stop-opacity=".22"/><stop offset="45%" stop-color="#fff" stop-opacity="0"/><stop offset="100%" stop-color="#0b1e44" stop-opacity=".26"/></radialGradient>
+          <radialGradient id="d-air" r="50%"><stop offset="0" stop-color="#7f97e6" stop-opacity=".2"/><stop offset=".915" stop-color="#7f97e6" stop-opacity=".2"/><stop offset="1" stop-color="#7f97e6" stop-opacity="0"/></radialGradient>
+          <radialGradient id="d-ocean" cx="42%" cy="38%" r="72%"><stop offset="0" stop-color="#1e3269"/><stop offset="1" stop-color="#111e46"/></radialGradient>
+          <radialGradient id="d-shade" cx="34%" cy="30%" r="80%"><stop offset="0" stop-color="#fff" stop-opacity=".06"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#050b22" stop-opacity=".3"/></radialGradient>
+          <radialGradient id="d-glint" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".35" stop-color="#bdf0e7" stop-opacity=".32"/><stop offset="1" stop-color="#bdf0e7" stop-opacity="0"/></radialGradient>
+          <linearGradient id="d-trail-paint" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8fdccf" stop-opacity=".1"/><stop offset="1" stop-color="#8fdccf"/></linearGradient>
         </defs>
-        <circle cx="${W / 2}" cy="${H / 2}" r="${RADIUS * 1.1}" fill="url(#d-glow)"/>
+        <circle class="d-air" cx="${W / 2}" cy="${H / 2}" r="${RADIUS * 1.09}" fill="url(#d-air)"/>
         <path class="d-ocean" fill="url(#d-ocean)"/>
-        <path class="globe-graticule d-grid"/>
-        <g class="globe-land d-land">${countries.map((f) => `<path fill="${LAND[hash(f.id || f.properties.name) % LAND.length]}"/>`).join('')}</g>
-        <path class="d-shade" fill="url(#d-shade)" pointer-events="none"/>
-        <path class="d-route-halo" fill="none"/><path class="d-route" fill="none"/>
-        <g class="d-hq" aria-hidden="true"><rect x="-5" y="-5" width="10" height="10" transform="rotate(45)"/><text x="-6" y="22">UN Headquarters</text></g>
+        <path class="d-grid"/>
+        <path class="d-land"/>
+        <path class="d-borders"/>
+        <path class="d-coast"/>
+        <path class="d-shade" fill="url(#d-shade)"/>
+        <path class="d-rim"/>
+        <path class="d-route"/>
+        <g class="d-hq" aria-hidden="true"><g class="d-mark"><rect x="-4" y="-4" width="8" height="8" transform="rotate(45)"/><text y="20" text-anchor="middle">UN Headquarters</text></g></g>
         <g class="d-pins">${dests.map((d) => `
           <g class="dest" data-id="${d.id}" role="button" tabindex="0" aria-label="${esc(`${d.scenario.title}. Mission context: ${d.mission.acronym}, ${d.mission.scope[0]}`)}">
-            <circle class="dest-pulse" r="13"/><circle class="dest-dot" r="7.5"/>
-            <path class="dest-star" d="M0-4.2l1.2 2.5 2.8.4-2 1.9.5 2.7L0 2l-2.5 1.3.5-2.7-2-1.9 2.8-.4z"/>
-            <g class="dest-label"><rect y="-30" height="20" rx="10"/><text y="-16" text-anchor="middle"></text></g>
+            <g class="d-mark">
+              <circle class="dest-hit" r="14"/><circle class="dest-pulse" r="6"/><circle class="dest-ring" r="10"/><circle class="dest-dot" r="5.5"/>
+              <path class="dest-star" transform="scale(.8)" d="M0-4.2l1.2 2.5 2.8.4-2 1.9.5 2.7L0 2l-2.5 1.3.5-2.7-2-1.9 2.8-.4z"/>
+              <g class="dest-label"><rect y="-35" height="22" rx="11"/><text y="-20" text-anchor="middle"></text></g>
+            </g>
           </g>`).join('')}</g>
-        <g class="dest-label d-callout" aria-hidden="true"><rect y="-30" height="20" rx="10"/><text y="-16" text-anchor="middle"></text></g>
-        <g class="d-plane" aria-hidden="true"><path d="${PLANE}"/></g>
+        <path class="d-trail" stroke="url(#d-trail-paint)"/>
+        <g class="d-head" aria-hidden="true"><circle r="12" fill="url(#d-glint)"/><circle class="d-head-core" r="2.6"/></g>
+        <g class="d-here" aria-hidden="true"><circle class="d-mark" r="10"/></g>
+        <g class="dest-label d-callout" aria-hidden="true"><g class="d-mark"><rect y="-35" height="22" rx="11"/><text y="-20" text-anchor="middle"></text></g></g>
       </svg>`);
     svg = el.querySelector('svg');
   }
 
-  // Draw everything for the current rotation. route: [from, to] or null; plane: { at, angle }.
+  // A point lng/lat lifted to height h (a fraction of the radius) above the surface, on screen.
+  // It is hidden only when it is behind the globe itself.
+  function lifted(rotate, lng, lat, h) {
+    const [l, f] = rotate([lng, lat]).map((v) => (v * Math.PI) / 180);
+    const x = Math.cos(f) * Math.sin(l);
+    const y = Math.sin(f);
+    const k = 1 + h;
+    return { x: W / 2 + RADIUS * k * x, y: H / 2 - RADIUS * k * y, front: Math.cos(f) * Math.cos(l) > 0 || k * Math.hypot(x, y) > 1 };
+  }
+
+  // The great-circle route from a toward b, arched above the surface (higher for longer routes),
+  // drawn as far as the fraction t of the way. Returns the path and its first and last points.
+  function arc(a, b, t) {
+    const interp = d3.geoInterpolate(a, b);
+    const top = Math.min(0.3, 0.04 + d3.geoDistance(a, b) * 0.1);
+    const rotate = d3.geoRotation(projection.rotate());
+    const n = Math.max(2, Math.ceil(72 * t));
+    let d = '';
+    let pen = false;
+    let first = null;
+    let last = null;
+    for (let i = 0; i <= n; i++) {
+      const s = (t * i) / n;
+      const [lng, lat] = interp(s);
+      const q = lifted(rotate, lng, lat, top * Math.sin(Math.PI * s));
+      if (!first) first = q;
+      last = q;
+      if (q.front) d += `${pen ? 'L' : 'M'}${q.x.toFixed(1)},${q.y.toFixed(1)}`;
+      pen = q.front;
+    }
+    return { d, first, last };
+  }
+
+  // Draw everything for the current rotation. route: { a, b } while an exercise is selected;
+  // trail: { a, b, t } while flying there.
   let route = null;
-  let plane = null;
+  let trail = null;
   function render() {
     if (!svg) return;
-    svg.querySelector('.d-ocean').setAttribute('d', path({ type: 'Sphere' }));
-    svg.querySelector('.d-shade').setAttribute('d', path({ type: 'Sphere' }));
-    svg.querySelector('.d-grid').setAttribute('d', path(d3.geoGraticule10()));
-    svg.querySelectorAll('.d-land path').forEach((p, i) => p.setAttribute('d', path(countries[i]) || ''));
-    const line = route ? path({ type: 'LineString', coordinates: route }) || '' : '';
-    svg.querySelector('.d-route').setAttribute('d', line);
-    svg.querySelector('.d-route-halo').setAttribute('d', line);
+    const sphere = path({ type: 'Sphere' });
+    ['.d-ocean', '.d-shade', '.d-rim'].forEach((k) => svg.querySelector(k).setAttribute('d', sphere));
+    svg.querySelector('.d-grid').setAttribute('d', path(grid) || '');
+    svg.querySelector('.d-land').setAttribute('d', path(land) || '');
+    svg.querySelector('.d-coast').setAttribute('d', path(coast) || '');
+    svg.querySelector('.d-borders').setAttribute('d', path(borders) || '');
+    svg.querySelector('.d-route').setAttribute('d', route ? arc(route.a, route.b, 1).d : '');
+    const line = svg.querySelector('.d-trail');
+    const head = svg.querySelector('.d-head');
+    if (trail) {
+      const r = arc(trail.a, trail.b, trail.t);
+      line.setAttribute('d', r.d);
+      const paint = svg.querySelector('#d-trail-paint');
+      paint.setAttribute('x1', r.first.x.toFixed(1));
+      paint.setAttribute('y1', r.first.y.toFixed(1));
+      paint.setAttribute('x2', r.last.x.toFixed(1));
+      paint.setAttribute('y2', r.last.y.toFixed(1));
+      head.setAttribute('transform', `translate(${r.last.x.toFixed(1)} ${r.last.y.toFixed(1)})`);
+      head.style.display = r.last.front ? '' : 'none';
+    } else {
+      line.setAttribute('d', '');
+      head.style.display = 'none';
+    }
     const hq = svg.querySelector('.d-hq');
     const [hx, hy] = projection([HQ.lng, HQ.lat]);
     hq.setAttribute('transform', `translate(${hx.toFixed(1)} ${hy.toFixed(1)})`);
@@ -127,19 +193,30 @@
     } else {
       callout.style.display = 'none';
     }
-    // Parked, the plane sits just beside its location so the pin and medal stay visible.
-    const at = plane ? plane.at : [here().lng, here().lat];
-    const pg = svg.querySelector('.d-plane');
-    const [px, py] = projection(at);
-    const [ox, oy] = plane ? [0, 0] : [17, -15];
-    pg.setAttribute('transform', `translate(${(px + ox).toFixed(1)} ${(py + oy).toFixed(1)}) rotate(${(plane ? plane.angle : 40).toFixed(1)}) scale(.78)`);
-    pg.style.display = visible(at[0], at[1]) ? '' : 'none';
+    // A thin ring marks where you are now (UN Headquarters, or the last exercise you flew to).
+    const at = here();
+    const ring = svg.querySelector('.d-here');
+    const [rx, ry] = projection([at.lng, at.lat]);
+    ring.setAttribute('transform', `translate(${rx.toFixed(1)} ${ry.toFixed(1)})`);
+    ring.style.display = !trail && visible(at.lng, at.lat) ? '' : 'none';
   }
 
+  // Scale pins and labels up when the globe is drawn smaller than its full size.
+  function fit() {
+    if (!svg || !el.clientWidth || !el.clientHeight) return;
+    const shown = Math.min(el.clientWidth / W, el.clientHeight / H);
+    const next = Math.round(Math.min(1.8, Math.max(1, 1 / shown)) * 100) / 100;
+    if (next === ui) return;
+    ui = next;
+    svg.querySelectorAll('.d-mark').forEach((m) => m.setAttribute('transform', `scale(${ui})`));
+  }
+
+  const measure = document.createElement('canvas').getContext('2d');
   function setLabel(g, d) {
     const label = `${d.mission.acronym} · ${d.mission.scope[0].split(' (')[0]}`;
     g.querySelector('text').textContent = label;
-    const w = label.length * 7 + 20;
+    measure.font = LABEL_FONT;
+    const w = Math.ceil(measure.measureText(label).width + label.length * 0.23 + 24);
     const rect = g.querySelector('rect');
     rect.setAttribute('x', -w / 2);
     rect.setAttribute('width', w);
@@ -169,20 +246,26 @@
   // The angle equal to x (mod 360) that is nearest to ref, so the globe always turns the short way.
   const near = (x, ref) => ref + ((((x - ref) % 360) + 540) % 360 - 180);
 
-  // Turn the globe to a point (shortest way round), then call done.
-  function turnTo(lng, lat, done) {
+  // Turn the globe to a point (shortest way round), then call done. tilt < 1 keeps the view nearer
+  // the equator. A newer turn, or the user starting to drag, stops one still in progress.
+  let turning = 0;
+  function turnTo(lng, lat, done, { tilt = 0.7, ms = 600 } = {}) {
+    const id = ++turning;
     const r0 = projection.rotate();
-    const r1 = [near(-lng, r0[0]), -lat * 0.7, 0];
-    if (reduceMotion) {
+    const r1 = [near(-lng, r0[0]), -lat * tilt, 0];
+    const span = Math.max(Math.abs(r1[0] - r0[0]), Math.abs(r1[1] - r0[1]));
+    if (reduceMotion || span < 0.5) {
       projection.rotate(r1);
       render();
       if (done) done();
       return;
     }
+    const time = Math.min(ms, 300 + span * 5);
     const rot = d3.interpolate(r0, r1);
     const start = performance.now();
     (function frame(now) {
-      const t = Math.min(1, (now - start) / 600);
+      if (id !== turning) return;
+      const t = Math.min(1, (now - start) / time);
       projection.rotate(rot(d3.easeCubicInOut(t)));
       render();
       if (t < 1) requestAnimationFrame(frame);
@@ -190,7 +273,23 @@
     })(start);
   }
 
-  // Fly from the current location to an exercise, with the globe turning beneath the plane.
+  // Where to look to show the route from a to b: from a little to one side of it, the side nearer
+  // the South Pole, so the raised arc curves up the screen instead of pointing straight at the viewer.
+  // Short hops are looked at almost head-on. s (0 to 1) slides the view along the route.
+  const RAD = Math.PI / 180;
+  const toXYZ = ([lng, lat]) => [Math.cos(lat * RAD) * Math.cos(lng * RAD), Math.cos(lat * RAD) * Math.sin(lng * RAD), Math.sin(lat * RAD)];
+  function frameRoute(a, b, s = 0.5) {
+    const [p, q] = [toXYZ(a), toXYZ(b)];
+    const n = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+    const len = Math.hypot(...n) || 1;
+    const away = Math.min(20 * RAD, d3.geoDistance(a, b) * 0.3) * (n[2] > 0 ? -1 : 1);
+    const m = toXYZ(d3.geoInterpolate(a, b)(s));
+    const [x, y, z] = m.map((v, i) => Math.cos(away) * v + Math.sin(away) * (n[i] / len));
+    return [Math.atan2(y, x) / RAD, Math.asin(Math.max(-1, Math.min(1, z))) / RAD];
+  }
+
+  // Fly from the current location to an exercise: the globe frames the route, the arc draws itself
+  // from here to there, and the destination answers with a single ring before the exercise opens.
   function fly(dest) {
     if (flying) return;
     const from = here();
@@ -200,38 +299,47 @@
       Game.setLocation(dest.id);
       window.location.href = `scenarios.html?id=${dest.id}`;
     };
-    if (!svg || reduceMotion) {
+    if (!svg || reduceMotion || d3.geoDistance(a, b) < 1e-6) {
       arrive();
       return;
     }
     flying = true;
     svg.classList.add('is-flying');
-    const interp = d3.geoInterpolate(a, b);
-    const duration = Math.min(2600, 1100 + d3.geoDistance(a, b) * 900);
-    turnTo(a[0], a[1], () => {
-      const r0 = projection.rotate();
+    const dist = d3.geoDistance(a, b);
+    // The view drifts gently along the route as it draws; on a very long route it follows the head.
+    const drift = dist > 2.6 ? 0.9 : 0.12;
+    const view = (e) => frameRoute(a, b, 0.5 + (e - 0.5) * drift);
+    const duration = Math.round(Math.min(2000, 1000 + dist * 400));
+    const pin = svg.querySelector(`.dest[data-id="${dest.id}"]`);
+    turnTo(...view(0), () => {
       const start = performance.now();
       (function frame(now) {
         const t = Math.min(1, (now - start) / duration);
         const e = d3.easeCubicInOut(t);
-        const p = interp(e);
-        const lerp = (x, y) => x + (y - x) * Math.min(1, t * 4);
-        projection.rotate([lerp(r0[0], near(-p[0], r0[0])), lerp(r0[1], -p[1] * 0.7), 0]);
-        const [x0, y0] = projection(p);
-        const [x1, y1] = projection(interp(Math.min(1, e + 0.02)));
-        const angle = t < 1 ? (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI + 90 : (plane ? plane.angle : 0);
-        plane = { at: p, angle };
-        route = [a, p];
+        const [lng, lat] = view(e);
+        projection.rotate([near(-lng, projection.rotate()[0]), -lat, 0]);
+        trail = { a, b, t: e };
         render();
         if (t < 1) requestAnimationFrame(frame);
         else {
-          const pin = svg.querySelector(`.dest[data-id="${dest.id}"]`);
+          svg.classList.add('is-landed');
           if (pin) pin.classList.add('is-arriving');
-          setTimeout(arrive, 600);
+          setTimeout(arrive, 750);
         }
       })(start);
-    });
+    }, { tilt: 1, ms: 700 });
   }
+
+  // Coming back with the browser's Back button can restore the page mid-flight: reset it.
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted || !svg) return;
+    flying = false;
+    trail = null;
+    svg.classList.remove('is-flying', 'is-landed');
+    svg.querySelectorAll('.dest.is-arriving').forEach((g) => g.classList.remove('is-arriving'));
+    select(null);
+    refresh().catch(() => {});
+  });
 
   // ---------- dock ----------
   function dockHome() {
@@ -277,21 +385,32 @@
     }
     const d = byId[selected];
     const from = here();
-    route = [[from.lng, from.lat], [d.lng, d.lat]];
+    const a = [from.lng, from.lat];
+    const b = [d.lng, d.lat];
+    route = svg && d3.geoDistance(a, b) > 1e-6 ? { a, b } : null;
     dockDest(d);
-    if (svg && !visible(d.lng, d.lat)) turnTo(d.lng, d.lat);
+    // Turn the globe to show the whole route, seen from one side so that its arc reads clearly.
+    if (svg && route) turnTo(...frameRoute(a, b), null, { tilt: 1 });
+    else if (svg && !visible(d.lng, d.lat)) turnTo(d.lng, d.lat);
     else render();
     if (focusDock) document.getElementById('deploy-go').focus();
   }
 
   // ---------- wiring ----------
-  if (countries) {
+  if (land) {
     build();
     const start = byId[Game.location()];
     projection.rotate(start ? [-start.lng, -start.lat * 0.7, 0] : [-START[0], -START[1], 0]);
+    fit();
     render();
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(el);
+    // Labels are sized by measuring their text, so size them again once the web font has loaded.
+    if (document.fonts) document.fonts.ready.then(() => decorate()).catch(() => {});
     d3.select(svg).call(d3.drag()
       .filter((event) => !event.button && !event.target.closest('.dest'))
+      .on('start', () => {
+        if (!flying) turning++;
+      })
       .on('drag', (event) => {
         if (flying) return;
         const [lambda, phi] = projection.rotate();
@@ -305,7 +424,7 @@
     });
     svg.addEventListener('keydown', (e) => {
       const g = e.target.closest('.dest');
-      if (g && (e.key === 'Enter' || e.key === ' ')) {
+      if (g && !flying && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
         select(g.dataset.id, true);
       }
