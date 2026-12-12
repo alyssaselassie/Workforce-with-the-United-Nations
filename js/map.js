@@ -23,7 +23,7 @@
   // Load the detailed map once the view is zoomed in this far.
   const DETAIL_ZOOM = 2.2;
   // Pastel patchwork for countries, so neighbors are easy to tell apart.
-  const LAND = ['#c7ecd6', '#fde3c3', '#dcd4fb', '#cde5fb', '#fbeaa5', '#f8d1de', '#d7edc4', '#f2dccb'];
+  const LAND = ['#f4f1ea', '#efebe2', '#f7f5ef', '#ebe7dd'];
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const els = {
@@ -194,9 +194,9 @@
       Object.entries(attrs).forEach(([k, v]) => g.attr(k, v));
       stops.forEach(([offset, color, opacity]) => g.append('stop').attr('offset', offset).attr('stop-color', color).attr('stop-opacity', opacity));
     };
-    gradient('g-ocean', { cx: '38%', cy: '32%', r: '78%' }, [['0%', '#e4f6ff', 1], ['55%', '#9ed4f4', 1], ['100%', '#4f9bd8', 1]]);
-    gradient('g-glow', { r: '50%' }, [['86%', '#8fe3ff', 0.55], ['100%', '#8fe3ff', 0]]);
-    gradient('g-shade', { cx: '30%', cy: '25%', r: '85%' }, [['0%', '#ffffff', 0.28], ['45%', '#ffffff', 0], ['100%', '#0b1e44', 0.32]]);
+    gradient('g-ocean', { cx: '38%', cy: '32%', r: '78%' }, [['0%', '#dfe7f0', 1], ['60%', '#b7c7da', 1], ['100%', '#8399b5', 1]]);
+    gradient('g-glow', { r: '50%' }, [['88%', '#c9d6ea', 0.22], ['100%', '#c9d6ea', 0]]);
+    gradient('g-shade', { cx: '30%', cy: '25%', r: '85%' }, [['0%', '#ffffff', 0.22], ['45%', '#ffffff', 0], ['100%', '#0b1e44', 0.26]]);
 
     const glow = svg.append('circle').attr('class', 'globe-glow').attr('fill', 'url(#g-glow)');
     const ocean = svg.append('path').attr('class', 'globe-ocean').attr('fill', 'url(#g-ocean)');

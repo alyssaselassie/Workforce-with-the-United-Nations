@@ -9,7 +9,7 @@
   const card = document.getElementById('agent-card');
   if (!el) return;
   const ATLAS = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/';
-  const LAND = ['#c7ecd6', '#fde3c3', '#dcd4fb', '#cde5fb', '#fbeaa5', '#f8d1de', '#d7edc4', '#f2dccb'];
+  const LAND = ['#f4f1ea', '#efebe2', '#f7f5ef', '#ebe7dd'];
   const HQ = { id: 'hq', name: 'UN Headquarters, New York', lng: -73.97, lat: 40.75 };
   const START = [-2, 15];
   const W = 800;
@@ -70,16 +70,16 @@
     el.insertAdjacentHTML('afterbegin', `
       <svg class="globe-svg deploy-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="group" aria-label="Globe of exercise locations. Drag to turn it.">
         <defs>
-          <radialGradient id="d-ocean" cx="38%" cy="32%" r="78%"><stop offset="0%" stop-color="#e4f6ff"/><stop offset="55%" stop-color="#9ed4f4"/><stop offset="100%" stop-color="#4f9bd8"/></radialGradient>
-          <radialGradient id="d-glow" r="50%"><stop offset="86%" stop-color="#8fe3ff" stop-opacity=".55"/><stop offset="100%" stop-color="#8fe3ff" stop-opacity="0"/></radialGradient>
-          <radialGradient id="d-shade" cx="30%" cy="25%" r="85%"><stop offset="0%" stop-color="#fff" stop-opacity=".28"/><stop offset="45%" stop-color="#fff" stop-opacity="0"/><stop offset="100%" stop-color="#0b1e44" stop-opacity=".32"/></radialGradient>
+          <radialGradient id="d-ocean" cx="38%" cy="32%" r="78%"><stop offset="0%" stop-color="#dfe7f0"/><stop offset="60%" stop-color="#b7c7da"/><stop offset="100%" stop-color="#8399b5"/></radialGradient>
+          <radialGradient id="d-glow" r="50%"><stop offset="88%" stop-color="#c9d6ea" stop-opacity=".22"/><stop offset="100%" stop-color="#c9d6ea" stop-opacity="0"/></radialGradient>
+          <radialGradient id="d-shade" cx="30%" cy="25%" r="85%"><stop offset="0%" stop-color="#fff" stop-opacity=".22"/><stop offset="45%" stop-color="#fff" stop-opacity="0"/><stop offset="100%" stop-color="#0b1e44" stop-opacity=".26"/></radialGradient>
         </defs>
         <circle cx="${W / 2}" cy="${H / 2}" r="${RADIUS * 1.1}" fill="url(#d-glow)"/>
         <path class="d-ocean" fill="url(#d-ocean)"/>
         <path class="globe-graticule d-grid"/>
         <g class="globe-land d-land">${countries.map((f) => `<path fill="${LAND[hash(f.id || f.properties.name) % LAND.length]}"/>`).join('')}</g>
         <path class="d-shade" fill="url(#d-shade)" pointer-events="none"/>
-        <path class="d-route" fill="none"/>
+        <path class="d-route-halo" fill="none"/><path class="d-route" fill="none"/>
         <g class="d-hq" aria-hidden="true"><rect x="-5" y="-5" width="10" height="10" transform="rotate(45)"/><text x="-6" y="22">UN Headquarters</text></g>
         <g class="d-pins">${dests.map((d) => `
           <g class="dest" data-id="${d.id}" role="button" tabindex="0" aria-label="${esc(`${d.scenario.title}. Mission context: ${d.mission.acronym}, ${d.mission.scope[0]}`)}">
@@ -88,7 +88,7 @@
             <g class="dest-label"><rect y="-30" height="20" rx="10"/><text y="-16" text-anchor="middle"></text></g>
           </g>`).join('')}</g>
         <g class="dest-label d-callout" aria-hidden="true"><rect y="-30" height="20" rx="10"/><text y="-16" text-anchor="middle"></text></g>
-        <g class="d-plane" aria-hidden="true"><ellipse class="d-plane-shadow" cx="4" cy="6" rx="12" ry="6"/><path d="${PLANE}"/></g>
+        <g class="d-plane" aria-hidden="true"><path d="${PLANE}"/></g>
       </svg>`);
     svg = el.querySelector('svg');
   }
@@ -102,7 +102,9 @@
     svg.querySelector('.d-shade').setAttribute('d', path({ type: 'Sphere' }));
     svg.querySelector('.d-grid').setAttribute('d', path(d3.geoGraticule10()));
     svg.querySelectorAll('.d-land path').forEach((p, i) => p.setAttribute('d', path(countries[i]) || ''));
-    svg.querySelector('.d-route').setAttribute('d', route ? path({ type: 'LineString', coordinates: route }) || '' : '');
+    const line = route ? path({ type: 'LineString', coordinates: route }) || '' : '';
+    svg.querySelector('.d-route').setAttribute('d', line);
+    svg.querySelector('.d-route-halo').setAttribute('d', line);
     const hq = svg.querySelector('.d-hq');
     const [hx, hy] = projection([HQ.lng, HQ.lat]);
     hq.setAttribute('transform', `translate(${hx.toFixed(1)} ${hy.toFixed(1)})`);
@@ -130,7 +132,7 @@
     const pg = svg.querySelector('.d-plane');
     const [px, py] = projection(at);
     const [ox, oy] = plane ? [0, 0] : [17, -15];
-    pg.setAttribute('transform', `translate(${(px + ox).toFixed(1)} ${(py + oy).toFixed(1)}) rotate(${(plane ? plane.angle : 40).toFixed(1)})`);
+    pg.setAttribute('transform', `translate(${(px + ox).toFixed(1)} ${(py + oy).toFixed(1)}) rotate(${(plane ? plane.angle : 40).toFixed(1)}) scale(.78)`);
     pg.style.display = visible(at[0], at[1]) ? '' : 'none';
   }
 
@@ -203,6 +205,7 @@
       return;
     }
     flying = true;
+    svg.classList.add('is-flying');
     const interp = d3.geoInterpolate(a, b);
     const duration = Math.min(2600, 1100 + d3.geoDistance(a, b) * 900);
     turnTo(a[0], a[1], () => {
@@ -221,7 +224,11 @@
         route = [a, p];
         render();
         if (t < 1) requestAnimationFrame(frame);
-        else setTimeout(arrive, 250);
+        else {
+          const pin = svg.querySelector(`.dest[data-id="${dest.id}"]`);
+          if (pin) pin.classList.add('is-arriving');
+          setTimeout(arrive, 600);
+        }
       })(start);
     });
   }
