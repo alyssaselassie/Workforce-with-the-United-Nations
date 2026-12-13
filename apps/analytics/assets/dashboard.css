@@ -92,7 +92,7 @@ a:hover { color: var(--green-3); }
 #gate h1 { max-width: 20ch; margin: 0; color: var(--ink); font-family: var(--serif); font-size: clamp(2.2rem, 5vw, 3.2rem); font-weight: 400; line-height: 1.08; letter-spacing: -.01em; }
 #gate h1:focus { outline: none; }
 .ad-lead { max-width: 40rem; margin: .9rem 0 0; color: var(--ink-2); font-size: 1.08rem; }
-.ad-gate { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem; max-width: 920px; margin-top: 1.8rem; }
+.ad-gate { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 1.1rem; max-width: 920px; margin-top: 1.8rem; }
 .ad-panel { display: flex; flex-direction: column; align-items: flex-start; padding: 1.4rem 1.5rem; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); }
 .ad-panel h2 { margin: 0 0 .35rem; color: var(--ink); font-family: var(--serif); font-size: 1.45rem; font-weight: 500; line-height: 1.2; }
 .ad-panel p { margin: 0 0 1.1rem; color: var(--ink-2); font-size: .95rem; }
@@ -110,7 +110,18 @@ a:hover { color: var(--green-3); }
 .ad-msg { min-height: 1.4em; margin: .4rem 0 0 !important; font-size: .92rem; }
 .ad-msg.is-error { color: var(--error); font-weight: 600; }
 .ad-msg.is-ok { color: var(--ok); font-weight: 600; }
-.ad-off { margin: 0 !important; padding: .75rem .9rem; border-left: 3px solid var(--green); border-radius: 8px; background: var(--sand); color: var(--ink-2); }
+.ad-file-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
+.ad-drop-hint { color: var(--mint-2); font-size: .9rem; }
+.ad-panel-green .ad-msg { color: #fff; }
+.ad-panel-green .ad-msg.is-error { padding: .5rem .75rem; border-radius: 8px; background: #fff; color: var(--error); }
+.ad-panel-green .ad-msg:empty { min-height: 0; margin: 0 !important; }
+.ad-how { width: 100%; margin-top: 1rem; padding-top: .85rem; border-top: 1px solid rgba(255, 255, 255, .2); }
+.ad-how summary { color: #fff; font-size: .92rem; font-weight: 600; cursor: pointer; }
+.ad-how ol { margin: .55rem 0 0; padding-left: 1.3rem; color: var(--mint-2); font-size: .9rem; }
+.ad-how li + li { margin-top: .25rem; }
+.ad-how strong { color: #fff; font-weight: 600; }
+.ad-drop { transition: outline-color .15s; outline: 2px dashed transparent; outline-offset: -9px; }
+body.is-dragging .ad-drop { outline-color: var(--mint); }
 .ad-privacy { max-width: 920px; margin: 1.3rem 0 0; color: var(--muted); font-size: .92rem; }
 
 /* ---------- results ---------- */
@@ -119,6 +130,13 @@ a:hover { color: var(--green-3); }
 .ad-notice.is-demo { border: 1px solid var(--line-2); background: var(--sand); color: var(--ink-2); }
 .ad-notice.is-demo strong, .ad-notice.is-demo a, .ad-notice.is-demo .ad-link { color: var(--green); }
 .ad-notice.is-live { border: 1px solid var(--tint-line); background: var(--tint); color: var(--green); }
+.ad-notice.is-file { border: 1px solid var(--tint-line); background: var(--tint); color: var(--ink-2); }
+.ad-notice.is-file strong, .ad-notice.is-file .ad-link { color: var(--green); }
+.ad-file-name { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.ad-notice-note { flex-basis: 100%; }
+.ad-notice-note.is-warn, .ad-notice-note.is-error { padding: .5rem .75rem; border-left: 3px solid #9a5b00; border-radius: 6px; background: #fff7e6; color: var(--ink-2); }
+.ad-notice-note.is-error { border-left-color: var(--error); background: #fdecea; color: var(--error); font-weight: 600; }
+.ad-notice-note strong { color: var(--ink); }
 .ad-notice-actions { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; }
 
 .ad-empty { max-width: 42rem; margin: 1rem auto .4rem; padding: 1.2rem 1.3rem; border: 1px solid var(--line); border-left: 3px solid var(--green); border-radius: 12px; background: var(--paper); }
@@ -210,6 +228,7 @@ a:hover { color: var(--green-3); }
   .ad-relief-card { padding: 1.1rem 1rem 1rem; }
   .ad-compare tbody th { min-width: 8.5rem; }
 }
+@media (hover: none) and (pointer: coarse) { .ad-drop-hint { display: none; } }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 @media print {
   .ad-header, .ad-skip, .ad-notice-actions { display: none !important; }

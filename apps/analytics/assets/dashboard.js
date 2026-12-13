@@ -3,7 +3,9 @@
 // comfort is at the bottom and discomfort at the top; and each identity dimension (gender, age,
 // religious identity, ethnicity, social class) is one coloured line. Every number comes from an
 // aggregated release (AssessmentModel.buildRelease): nothing is shown until enough people have taken
-// part, no point carries fewer answers than the minimum, and individual answers never reach this page.
+// part, no point carries fewer answers than the minimum, and individual answers are never shown.
+// Three sources: a Qualtrics export opened in this browser (read here, never uploaded or saved), the
+// demonstration, and live results after sign-in (when the results service is configured).
 (function () {
   'use strict';
   const M = window.AssessmentModel;
@@ -25,8 +27,12 @@
   let demoBase = null;
   let demoRelease = null;
   let liveRelease = null;
+  // A Qualtrics export opened in this browser: only the aggregated release and a summary of how the
+  // file was read are kept, in memory, until the results are closed.
+  let fileRelease = null;
+  let fileInfo = null;
 
-  const state = { source: null, liveAt: null, pinned: null };
+  const state = { source: null, liveAt: null, pinned: null, fileError: '' };
   const charts = new Map(); // chart id -> { map, label }
 
   // ---------- data ----------
@@ -40,6 +46,7 @@
       }
       return demoRelease;
     }
+    if (state.source === 'file') return fileRelease;
     return state.source === 'live' ? liveRelease : null;
   }
 
@@ -264,8 +271,32 @@
       <p class="ad-credit">${esc(CREDIT)}</p>`;
   }
 
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  function fileNotice(rel) {
+    const f = fileInfo;
+    const out = [];
+    if (f.declined) out.push(`${plural(f.declined, 'person', 'people')} who did not agree to take part`);
+    if (f.incomplete) out.push(`${plural(f.incomplete, 'unfinished or incomplete response', 'unfinished or incomplete responses')}`);
+    if (f.tests) out.push(`${plural(f.tests, 'preview or test', 'previews or tests')}`);
+    const published = rel && rel.result && rel.result.status === 'published';
+    const used = `${plural(f.used, 'complete response', 'complete responses')}${published ? '' : `; the map needs at least ${K}`}`;
+    const notes = [];
+    if (f.demo) notes.push('<p class="ad-notice-note">This is the sample export: fictional responses, not real results.</p>');
+    if (f.unrecognised.length) notes.push(`<p class="ad-notice-note is-warn">Some answers do not match the survey's answer choices, so those responses were left out: ${f.unrecognised.map((v) => `"${esc(v)}"`).join(', ')}. Check that the survey in Qualtrics still uses the original answer choices.</p>`);
+    if (f.identifying) notes.push('<p class="ad-notice-note is-warn">This file includes details that can identify people, such as IP addresses or locations. The dashboard discards them, but to stop Qualtrics recording them, turn on <strong>Anonymize responses</strong> in the survey options.</p>');
+    if (state.fileError) notes.push(`<p class="ad-notice-note is-error" role="alert">${esc(state.fileError)}</p>`);
+    return `<p><strong>Survey results</strong> from <span class="ad-file-name">${esc(f.name)}</span>: ${esc(used)}.${out.length ? ` Left out: ${esc(out.join(', '))}.` : ''}</p>
+      <p class="ad-notice-actions"><button type="button" class="ad-link" id="open-another">Open another file</button></p>${notes.join('')}`;
+  }
+
   function renderNotice(rel) {
     const el = $('notice');
+    if (state.source === 'file') {
+      el.className = `ad-notice ${fileInfo.demo ? 'is-demo' : 'is-file'}`;
+      el.innerHTML = fileNotice(rel);
+      return;
+    }
     if (state.source === 'demo') {
       const extra = rel ? rel.extra || 0 : 0;
       const survey = cfg.surveyUrl ? `${String(cfg.surveyUrl).replace(/\/?$/, '/')}survey.html?demo=1` : '';
@@ -285,6 +316,8 @@
       el.innerHTML = `<span class="ad-who">Signed in${s ? ` as <strong>${esc(s.email)}</strong>` : ''}</span><button type="button" class="ad-btn ad-btn-chip" id="refresh">Refresh</button><button type="button" class="ad-btn ad-btn-chip" id="sign-out">Sign out</button>`;
     } else if (state.source === 'demo') {
       el.innerHTML = '<span class="ad-who">Demonstration</span><button type="button" class="ad-btn ad-btn-chip" id="exit-demo">Exit</button>';
+    } else if (state.source === 'file') {
+      el.innerHTML = '<span class="ad-who">Survey results</span><button type="button" class="ad-btn ad-btn-chip" id="exit-file">Close</button>';
     } else {
       el.innerHTML = '';
     }
@@ -337,12 +370,110 @@
 
   function close(msg) {
     state.source = null;
+    fileRelease = null;
+    fileInfo = null;
+    state.fileError = '';
+    $('file-input').value = '';
+    charts.clear();
+    $('notice').innerHTML = '';
+    $('map-out').innerHTML = '';
     $('app').hidden = true;
     $('gate').hidden = false;
     render();
     window.scrollTo(0, 0);
     $('gate-h').focus();
     setMsg(msg || '', msg ? 'ok' : '');
+  }
+
+  // ---------- opening a Qualtrics export ----------
+  // Qualtrics downloads the export as a ZIP file holding one CSV file, unless "Compress data as .zip
+  // file" is turned off. Both work: the CSV is taken out of the ZIP here, in the browser.
+  async function unzipCsv(buf) {
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    let end = -1;
+    for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i -= 1) {
+      if (dv.getUint32(i, true) === 0x06054b50) { end = i; break; }
+    }
+    if (end < 0) throw new Error('This ZIP file could not be read. Unzip it and open the CSV file inside.');
+    const count = dv.getUint16(end + 10, true);
+    let p = dv.getUint32(end + 16, true);
+    for (let n = 0; n < count && p + 46 <= buf.length && dv.getUint32(p, true) === 0x02014b50; n += 1) {
+      const flags = dv.getUint16(p + 8, true);
+      const method = dv.getUint16(p + 10, true);
+      const size = dv.getUint32(p + 20, true);
+      const nameLen = dv.getUint16(p + 28, true);
+      const local = dv.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nameLen));
+      p += 46 + nameLen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+      if (!/\.csv$/i.test(name) || /(^|\/)(__MACOSX\/|\.)/.test(name)) continue;
+      if (flags & 1) throw new Error('This ZIP file is password-protected. Unzip it and open the CSV file inside.');
+      const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+      const data = buf.subarray(start, start + size);
+      if (method === 0) return data;
+      if (method === 8 && typeof DecompressionStream === 'function') {
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        return new Uint8Array(await new Response(stream).arrayBuffer());
+      }
+      throw new Error('This browser cannot open this ZIP file. Unzip it and open the CSV file inside.');
+    }
+    throw new Error('There is no CSV file in this ZIP file. In Qualtrics, export the data as CSV.');
+  }
+
+  async function exportText(file) {
+    if (file.size > 50 * 1024 * 1024) throw new Error('This file is too large to be a survey export.');
+    let buf = new Uint8Array(await file.arrayBuffer());
+    if (buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) buf = await unzipCsv(buf);
+    if (buf[0] === 0xff && buf[1] === 0xfe) throw new Error('This looks like a tab-separated or Excel export. In Qualtrics, export the data as CSV.');
+    return new TextDecoder('utf-8').decode(buf);
+  }
+
+  // Reads the export, keeps only the aggregated release and a summary of how the file was read, and
+  // shows the map. The individual answers are dropped as soon as the release is built.
+  async function loadFile(file) {
+    const fromGate = !state.source;
+    const btn = $('open-file');
+    btn.disabled = true;
+    setFileMsg(fromGate ? 'Reading the file…' : '');
+    try {
+      const read = M.readExport(await exportText(file));
+      fileRelease = M.buildRelease(read.responses, { source: 'qualtrics', label: 'Survey results' });
+      fileInfo = { name: file.name || 'Qualtrics export', used: read.responses.length, declined: read.declined, incomplete: read.incomplete, tests: read.tests, identifying: read.identifying, demo: read.demo, unrecognised: read.unrecognised };
+      state.fileError = '';
+      setFileMsg('');
+      if (state.source === 'file') { state.pinned = null; render(); $('app-h').focus(); } else open('file');
+    } catch (err) {
+      const msg = err && err.message ? err.message : 'This file could not be read.';
+      if (state.source === 'file') { state.fileError = `${file.name || 'The file'} could not be opened. ${msg}`; renderNotice(release()); }
+      else if (state.source) window.alert(msg);
+      else setFileMsg(msg, 'error');
+    } finally {
+      btn.disabled = false;
+      $('file-input').value = '';
+    }
+  }
+
+  function setFileMsg(text, kind) {
+    const el = $('file-msg');
+    el.className = `ad-msg${kind ? ` is-${kind}` : ''}`;
+    el.textContent = text || '';
+  }
+
+  // Dropping a file anywhere on the page opens it. Without this, the browser would open the file
+  // itself and leave the dashboard.
+  function bindDrop() {
+    const hasFiles = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+    let depth = 0;
+    const done = () => { depth = 0; document.body.classList.remove('is-dragging'); };
+    document.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; depth += 1; document.body.classList.add('is-dragging'); });
+    document.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) done(); });
+    document.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+    document.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      done();
+      const file = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file && state.source !== 'live') loadFile(file);
+    });
   }
 
   async function loadLive() {
@@ -360,11 +491,13 @@
     document.querySelectorAll('.js-k').forEach((el) => { el.textContent = String(K); });
     bindTips();
 
-    if (!A.configured) {
-      $('signin-form').hidden = true;
-      $('signin-off').hidden = false;
-    }
+    // Sign-in appears only once the results service is configured (config.js).
+    $('signin-panel').hidden = !A.configured;
+    $('live-note').hidden = !A.configured;
     $('open-demo').addEventListener('click', () => open('demo'));
+    $('open-file').addEventListener('click', () => $('file-input').click());
+    $('file-input').addEventListener('change', () => { const f = $('file-input').files[0]; if (f) loadFile(f); });
+    bindDrop();
     $('signin-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = $('email').value.trim();
@@ -388,7 +521,7 @@
     });
 
     $('session').addEventListener('click', async (e) => {
-      if (e.target.closest('#exit-demo')) close();
+      if (e.target.closest('#exit-demo') || e.target.closest('#exit-file')) close();
       if (e.target.closest('#sign-out')) { await A.signOut(); liveRelease = null; close('You are signed out.'); }
       if (e.target.closest('#refresh')) {
         try { await loadLive(); render(); } catch (err) {
@@ -397,7 +530,10 @@
         }
       }
     });
-    $('notice').addEventListener('click', (e) => { if (e.target.closest('#clear-demo') && demoStore) { demoStore.clear(); render(); } });
+    $('notice').addEventListener('click', (e) => {
+      if (e.target.closest('#clear-demo') && demoStore) { demoStore.clear(); render(); }
+      if (e.target.closest('#open-another')) $('file-input').click();
+    });
     $('app').addEventListener('click', (e) => {
       const key = e.target.closest('.rm-key');
       if (key) { state.pinned = state.pinned === key.dataset.dim ? null : key.dataset.dim; applyFocus(); }

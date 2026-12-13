@@ -47,7 +47,8 @@ groups and there are no small groups to expose.
 ## Anonymity rules
 
 - Nothing is shown until at least **10** people have submitted a complete response; until then the
-  page says "Not enough responses yet" and carries no numbers, not even the count.
+  page says "Not enough responses yet" and the map carries no numbers. (Live results do not even give
+  the count; an opened export does, to the person who holds it: see below.)
 - Each point is shown only when at least **10** people gave a comfort answer to it ("Prefer not to
   say" does not count). A held-back point leaves a gap in its line and a dash in the table.
 - All responses form one dataset, so no small group can be worked out by subtracting one result from
@@ -57,11 +58,26 @@ groups and there are no small groups to expose.
 
 | Source | Who can use it | What it is |
 | --- | --- | --- |
-| **Sign in → live results** | Accounts listed in `assessment_admins` | The aggregated map from the results service (`supabase/functions/assessment-release`). Individual responses never reach the browser. The session is kept in memory only |
+| **Survey results → Open a Qualtrics export** | Anyone with the export (the survey's Qualtrics collaborators) | The CSV exported from the survey in Qualtrics (Data & Analysis → Export & Import → Export data → CSV), or the ZIP file Qualtrics downloads it in. Numeric values and choice text both work. The file can also be dropped on the page. See below |
+| **Sign in → live results** | Accounts listed in `assessment_admins` | Shown only once `config.js` points to the results service. The aggregated map from `supabase/functions/assessment-release`. Individual responses never reach the browser. The session is kept in memory only |
 | **Demonstration** | Anyone | Fictional responses from one team of 24, labelled as such. It also includes answers given in the survey's demonstration mode in the same browser. Direct link: `?demo=1` |
 
+**Opening a Qualtrics export.** The file is read in the browser (`AssessmentModel.readExport`); it is
+never uploaded or saved, and the page makes no network requests with it. Only the answer codes are
+kept, and only until the aggregated map is built; names, email addresses, IP addresses, locations,
+dates and response IDs are discarded. Closing the results clears the map from the page. The reader
+matches the survey's question IDs (`RM_DESK_GEN` … `RM_HALL_CLS`, `CONSENT`) and answer choices
+(1–5 and 98, or their text), ignoring case and spacing. It leaves out, and counts in the notice above
+the map, previews and tests, people who did not agree to take part, and unfinished or incomplete
+responses. An answer it does not recognise (for example after a change to the answer scale) is never
+guessed: that response is left out and the answer is named in the notice. Since whoever opens the
+file already holds the export, the notice also gives the number of complete responses while there
+are fewer than 10; the map itself still follows the anonymity rules above. If the export holds IP
+addresses or locations, the notice suggests turning on *Anonymize responses* in the survey options.
+
 The `downloads/` folder holds the questionnaire for import into Qualtrics, the codebook and a
-demonstration export. They are not linked from the dashboard.
+demonstration export (`demo-qualtrics-export.csv`, which the dashboard labels as fictional when it is
+opened). They are not linked from the dashboard.
 
 ## Deploying it on its own (GitHub Pages)
 
