@@ -130,6 +130,24 @@ const copy = (x) => JSON.parse(JSON.stringify(x));
   const partial = M.readExport(lines.slice(0, 3).concat(edit(lines[3], 'RM_DESK_AGE', ''), edit(lines[4], 'Finished', '0'), edit(lines[5], 'CONSENT', '2'), edit(lines[6], 'Status', '1'), edit(lines[7], 'RM_HALL_CLS', '7')).join('\r\n'));
   check('export reader leaves out incomplete, declined, preview and invalid rows', partial.responses.length === 0 && partial.incomplete === 3 && partial.declined === 1 && partial.tests === 1);
   check('export reader refuses other files', throws(() => M.readExport('a,b\n1,2\n')));
+  // The same export with choice text instead of numbers (Qualtrics: "Use choice text"), as the survey
+  // labels them, and again with different case, spacing and a final full stop.
+  const rows = M.parseCSV(M.demoCSV());
+  const qcols = rows[0].map((h, i) => (M.ITEM_BY_ID[h] || h === 'CONSENT' ? i : -1)).filter((i) => i >= 0);
+  const asText = (fn, head) => rows.map((r, ri) => r.map((v, i) => {
+    if (ri === 0) return head ? head(v) : v;
+    if (ri < 3 || !qcols.includes(i)) return v;
+    const t = rows[0][i] === 'CONSENT' ? M.CONSENT.options[Number(v) - 1] : M.answerLabel(Number(v));
+    return fn ? fn(t) : t;
+  }).map((v) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',')).join('\r\n');
+  const mapOf = (rs) => JSON.stringify(M.buildRelease(rs, { created: 'x' }).result);
+  const textBack = M.readExport(asText());
+  check('choice-text export gives the same map as the numeric one', textBack.responses.length === demo.length && mapOf(textBack.responses) === mapOf(back.responses) && textBack.unrecognised.length === 0);
+  const looseBack = M.readExport(asText((t) => ` ${t.toUpperCase().replace(/ /g, '  ')}. `, (h) => h.toLowerCase()));
+  check('export reader ignores case, spacing and a final full stop', looseBack.responses.length === demo.length && mapOf(looseBack.responses) === mapOf(back.responses));
+  const scaleChanged = M.readExport(asText((t) => (t === 'Comfortable' ? 'Somewhat comfortable' : t)));
+  check('an answer the survey does not have is never guessed', scaleChanged.responses.every((r) => !Object.values(r.answers).includes(2)) && scaleChanged.incomplete > 0 && scaleChanged.unrecognised.join('|') === 'Somewhat comfortable');
+  check('blank answers are incomplete, not unrecognised', partial.unrecognised.join('|') === '7');
 
   // ---------- 6. Demonstration answers in the browser ----------
   const mem = { data: {}, getItem(key) { return key in this.data ? this.data[key] : null; }, setItem(key, v) { this.data[key] = String(v); }, removeItem(key) { delete this.data[key]; } };

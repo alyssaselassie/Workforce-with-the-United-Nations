@@ -375,20 +375,27 @@
 
   // Reads a Qualtrics CSV export (numeric values or choice text). Keeps only finished responses from
   // people who agreed, with every question answered; the rest are counted and left out. Response IDs,
-  // dates and every other column are discarded: only the answer codes are kept.
+  // dates and every other column are discarded: only the answer codes are kept. Column names and
+  // answer labels must match the survey's (ignoring case, spacing and a final full stop); an answer
+  // that does not match is never guessed: its response is left out and the answer is listed in
+  // `unrecognised` (at most 5), so a changed answer scale shows up instead of skewing the map.
   function readExport(text) {
     const rows = parseCSV(text);
     if (!rows.length) throw new Error('The file is empty.');
-    const head = rows[0].map((h) => h.trim());
-    const col = (name) => head.indexOf(name);
+    const head = rows[0].map((h) => norm(h));
+    const col = (name) => head.indexOf(norm(name));
     if (!ITEMS.some((it) => col(it.id) >= 0)) throw new Error(`This does not look like an export of this survey: question columns such as ${ITEMS[0].id} are missing.`);
+    const label = (s) => norm(s).replace(/\s+/g, ' ').replace(/\.$/, '');
+    const unrecognised = new Set();
     const choice = (raw, labels, codes) => {
       const v = String(raw == null ? '' : raw).trim();
-      if (/^\d+$/.test(v)) { const n = Number(v); return codes.includes(n) ? n : null; }
-      const i = labels.findIndex((o) => norm(o) === norm(v));
-      return i >= 0 ? codes[i] : null;
+      if (!v) return null;
+      if (/^-?\d+$/.test(v)) { const n = Number(v); if (codes.includes(n)) return n; }
+      else { const i = labels.findIndex((o) => label(o) === label(v)); if (i >= 0) return codes[i]; }
+      if (unrecognised.size < 5) unrecognised.add(v.slice(0, 60));
+      return null;
     };
-    const out = { responses: [], declined: 0, incomplete: 0, tests: 0, identifying: false, demo: false };
+    const out = { responses: [], declined: 0, incomplete: 0, tests: 0, identifying: false, demo: false, unrecognised: [] };
     let demoIds = 0, rowsSeen = 0;
     rows.slice(1).forEach((r) => {
       const first = (r[0] || '').trim();
@@ -408,6 +415,7 @@
       out.responses.push(resp);
     });
     out.demo = rowsSeen > 0 && demoIds === rowsSeen; // the demonstration export stays labelled as demonstration data
+    out.unrecognised = Array.from(unrecognised);
     return out;
   }
 
